@@ -1,0 +1,24 @@
+{
+  "name": "orca-nono",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Orca plugin and smart Pi wrapper shim for running Pi inside nono OS-level sandboxes.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/holygrolli/orca-nono.git"
+  },
+  "bin": {
+    "orca-nono-pi": "./bin/orca-nono-pi"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/unit/*.test.mjs",
+    "test:e2e": "node --test test/e2e/*.test.mjs",
+    "validate": "node scripts/validate-manifest.mjs",
+    "typecheck": "tsc --noEmit"
+  }
+}

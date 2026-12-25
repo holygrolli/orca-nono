@@ -1,0 +1,151 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "nono-sandbox",
+  "name": "Nono Sandbox",
+  "version": "0.1.0",
+  "description": "Run Orca's Pi agent (Chat RPC and Terminal) inside nono OS-level sandboxes with per-workspace profiles, permissions inspection, and launch diagnostics.",
+  "author": {
+    "name": "holygrolli",
+    "url": "https://github.com/holygrolli"
+  },
+  "repository": "https://github.com/holygrolli/orca-nono",
+  "homepage": "https://github.com/holygrolli/orca-nono",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "nono-sandbox",
+        "title": "Nono Sandbox",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "active-profile",
+        "text": "nono: default",
+        "icon": "layers",
+        "tone": "neutral",
+        "tooltip": "Active nono sandbox profile for Pi",
+        "command": "nono.cycleProfile"
+      }
+    ],
+    "commands": [
+      {
+        "id": "nono.cycleProfile",
+        "title": "Nono: Cycle Pi Sandbox Profile",
+        "when": "global"
+      },
+      {
+        "id": "nono.toggleUnsandboxed",
+        "title": "Nono: Toggle Unsandboxed Mode for Workspace",
+        "when": "workspace"
+      },
+      {
+        "id": "nono.resetWorkspaceProfile",
+        "title": "Nono: Reset Workspace Profile to Global Default",
+        "when": "workspace"
+      },
+      {
+        "id": "nono.runDryRun",
+        "title": "Nono: Run Sandbox Dry-Run Check",
+        "when": "global"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      },
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.launch.before",
+        "onError": "pass"
+      }
+    ],
+    "settings": [
+      {
+        "key": "nonoBinary",
+        "title": "nono binary",
+        "description": "Path or executable name for the nono CLI.",
+        "type": "string",
+        "default": "nono",
+        "placeholder": "nono"
+      },
+      {
+        "key": "piBinary",
+        "title": "Pi binary",
+        "description": "Path or executable name for the underlying Pi CLI wrapped by the shim.",
+        "type": "string",
+        "default": "pi",
+        "placeholder": "pi"
+      },
+      {
+        "key": "defaultProfile",
+        "title": "Default nono profile",
+        "description": "Global fallback nono profile name (or 'unsandboxed').",
+        "type": "string",
+        "default": "default",
+        "placeholder": "default"
+      },
+      {
+        "key": "executionMode",
+        "title": "Execution mode",
+        "description": "Use 'nono run' to retain network proxy, credential injection, and rollback support, or 'nono wrap' for direct exec without a parent process.",
+        "type": "string",
+        "enum": [
+          "run",
+          "wrap"
+        ],
+        "enumLabels": [
+          "nono run (network proxy, rollback, audit)",
+          "nono wrap (direct exec, no parent process)"
+        ],
+        "default": "run"
+      },
+      {
+        "key": "gitCommonDirAccess",
+        "title": "Git common-dir access",
+        "description": "Permission level granted to a repository's shared .git directory when working inside linked git worktrees.",
+        "type": "string",
+        "enum": [
+          "read",
+          "write"
+        ],
+        "enumLabels": [
+          "Read-only (safer for worktrees)",
+          "Read-write (allow git commits in worktrees)"
+        ],
+        "default": "read"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}

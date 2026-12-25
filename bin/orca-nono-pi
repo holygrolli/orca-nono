@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { buildLaunchPlan, formatCommandLine, isRpcMode } from '../lib/shim-core.mjs'
+import { appendLog, readStateSafe } from '../lib/state.mjs'
+
+const MAX_STDERR_BYTES = 4096
+const shimPath = fileURLToPath(import.meta.url)
+
+function appendTail(buf, chunk, maxBytes) {
+  const next = buf.length === 0 ? chunk : Buffer.concat([buf, chunk])
+  if (next.length <= maxBytes) {
+    return next
+  }
+  return next.subarray(next.length - maxBytes)
+}
+
+function main() {
+  const startedAt = Date.now()
+  const piArgs = process.argv.slice(2)
+  const cwd = process.cwd()
+  const env = process.env
+  const rpc = isRpcMode(piArgs)
+  const { state, error: stateError } = readStateSafe(env)
+
+  const plan = buildLaunchPlan({
+    piArgs,
+    cwd,
+    env,
+    state,
+    stateError,
+    shimPath,
+    ensureDirs: true
+  })
+
+  if (plan.kind === 'fail') {
+    process.stderr.write(`[orca-nono] ${plan.reason}\n`)
+    appendLog(
+      {
+        mode: plan.mode,
+        profile: plan.profile,
+        profileSource: plan.profileSource,
+        executionMode: plan.executionMode,
+        cwd,
+        workspaceId: env.ORCA_NONO_WORKSPACE_ID || null,
+        command: formatCommandLine('pi', piArgs),
+        exitCode: 1,
+        signal: null,
+        durationMs: Date.now() - startedAt,
+        error: plan.reason,
+        stderrSnippet: plan.reason
+      },
+      env
+    )
+    process.exit(1)
+  }
+
+  const commandStr = formatCommandLine(plan.binary, plan.args)
+  let stderrTail = Buffer.alloc(0)
+  const stdio = rpc ? ['inherit', 'inherit', 'pipe'] : 'inherit'
+
+  let child
+  try {
+    child = spawn(plan.binary, plan.args, {
+      cwd: plan.spawnCwd || cwd,
+      env: plan.env,
+      stdio
+    })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    process.stderr.write(`[orca-nono] Failed to spawn ${plan.binary}: ${message}\n`)
+    appendLog(
+      {
+        mode: plan.mode,
+        profile: plan.profile,
+        profileSource: plan.profileSource,
+        executionMode: plan.executionMode,
+        cwd,
+        workspaceId: env.ORCA_NONO_WORKSPACE_ID || null,
+        command: commandStr,
+        exitCode: 1,
+        signal: null,
+        durationMs: Date.now() - startedAt,
+        error: message,
+        stderrSnippet: message
+      },
+      env
+    )
+    process.exit(1)
+  }
+
+  if (rpc && child.stderr) {
+    child.stderr.on('data', (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      stderrTail = appendTail(stderrTail, buf, MAX_STDERR_BYTES)
+      process.stderr.write(buf)
+    })
+  }
+
+  const forwardedSignals = ['SIGINT', 'SIGTERM', 'SIGHUP']
+  const signalHandlers = new Map()
+  for (const sig of forwardedSignals) {
+    const handler = () => {
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          child.kill(sig)
+        } catch {
+          // Child may already have exited.
+        }
+      }
+    }
+    signalHandlers.set(sig, handler)
+    process.on(sig, handler)
+  }
+
+  const cleanupSignals = () => {
+    for (const [sig, handler] of signalHandlers.entries()) {
+      process.off(sig, handler)
+    }
+  }
+
+  let finished = false
+  const finish = ({ exitCode = 1, signal = null, error = null }) => {
+    if (finished) return
+    finished = true
+    cleanupSignals()
+
+    // Skip noisy logs for fast --version probes unless they failed.
+    if (plan.mode !== 'version-probe' || exitCode !== 0 || error) {
+      const stderrSnippet = stderrTail.length > 0 ? stderrTail.toString('utf8').trim() : null
+      appendLog(
+        {
+          mode: plan.mode,
+          profile: plan.profile,
+          profileSource: plan.profileSource,
+          executionMode: plan.executionMode,
+          cwd,
+          workspaceId: env.ORCA_NONO_WORKSPACE_ID || null,
+          command: commandStr,
+          exitCode,
+          signal,
+          durationMs: Date.now() - startedAt,
+          error,
+          stderrSnippet
+        },
+        env
+      )
+    }
+
+    if (signal) {
+      try {
+        process.kill(process.pid, signal)
+        return
+      } catch {
+        process.exit(128)
+      }
+    }
+    process.exit(exitCode ?? 1)
+  }
+
+  child.on('error', (err) => {
+    const message = err instanceof Error ? err.message : String(err)
+    process.stderr.write(`[orca-nono] Process error for ${plan.binary}: ${message}\n`)
+    finish({ exitCode: 1, signal: null, error: message })
+  })
+
+  child.on('close', (code, signal) => {
+    finish({ exitCode: code, signal, error: null })
+  })
+}
+
+main()
